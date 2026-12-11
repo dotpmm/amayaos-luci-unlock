@@ -1,0 +1,156 @@
+#!/bin/sh
+
+
+CONFIG="rpcd"
+
+FULL_READ="allow-full-uci-access luci-app-cwmpstatus luci-app-firewall luci-app-ont luci-app-opkg luci-app-port-mirror luci-app-urlfilter luci-app-usb-debug luci-app-voice luci-app-voip-p luci-app-voip-p-adv luci-base luci-base-network-status luci-custom-cwmp luci-custom-firewall luci-mod-clients luci-mod-dashboard-index luci-mod-dashboard-index-dhcp luci-mod-dashboard-index-wifi luci-mod-dashboard-routes luci-mod-easymeshconfiguration luci-mod-igmpproxy luci-mod-network-config luci-mod-network-config-interface luci-mod-network-dhcp luci-mod-network-diagnostics luci-mod-ntp luci-mod-ntp-act luci-mod-status-channel_analysis luci-mod-status-firewall luci-mod-status-index luci-mod-status-index-dhcp luci-mod-status-index-dsl luci-mod-status-index-wifi luci-mod-status-logs luci-mod-status-realtime luci-mod-status-routes luci-mod-system-config luci-mod-system-config-system luci-mod-system-flash luci-mod-system-reboot luci-mod-system-ssh unauthenticated"
+
+FULL_WRITE="allow-full-uci-access luci-app-cwmpstatus luci-app-firewall luci-app-ont luci-app-opkg luci-app-port-mirror luci-app-urlfilter luci-app-usb-debug luci-app-voice luci-app-voip-p luci-app-voip-p-adv luci-base luci-base-network-status luci-custom-cwmp luci-custom-firewall luci-mod-clients luci-mod-dashboard-index luci-mod-dashboard-index-dhcp luci-mod-dashboard-index-wifi luci-mod-dashboard-routes luci-mod-easymeshconfiguration luci-mod-igmpproxy luci-mod-network-config luci-mod-network-config-interface luci-mod-network-dhcp luci-mod-network-diagnostics luci-mod-ntp luci-mod-ntp-act luci-mod-status-channel_analysis luci-mod-status-firewall luci-mod-status-index luci-mod-status-index-dhcp luci-mod-status-index-dsl luci-mod-status-index-wifi luci-mod-status-logs luci-mod-status-realtime luci-mod-status-routes luci-mod-system-config luci-mod-system-config-system luci-mod-system-flash luci-mod-system-reboot luci-mod-system-ssh unauthenticated"
+
+SUPERADMIN_FULL_READ="luci-mod-network-config luci-mod-network-config-interface luci-mod-network-dhcp allow-full-uci-access luci-app-acl luci-app-ntpc luci-app-cwmpstatus luci-app-ddns luci-app-minidlna luci-app-omcproxy luci-app-ont luci-app-port-mirror luci-app-qos luci-app-samba4 luci-mod-system-reboot luci-app-urlfilter luci-app-voice luci-app-voip luci-app-voip-adv luci-app-speedtest luci-base luci-base-network-status luci-custom-cwmp luci-mod-network-diagnostics luci-mod-status-channel_analysis luci-mod-status-index luci-mod-status-index-dhcp luci-mod-status-index-dsl luci-mod-status-index-wifi luci-mod-status-logs luci-mod-status-realtime luci-mod-status-routes luci-mod-system-config luci-mod-dashboard-index luci-mod-dashboard-index-dhcp luci-mod-dashboard-index-wifi luci-mod-dashboard-routes luci-mod-clients luci-app-firewall luci-mod-easymeshconfiguration unauthenticated luci-mod-ntp-act luci-app-opkg luci-mod-igmpproxy luci-mod-status-firewall luci-app-voip-p-adv luci-mod-system-ssh luci-mod-system-flash luci-app-voip-p luci-app-usb-debug luci-mod-system-config-system"
+
+SUPERADMIN_FULL_WRITE="allow-full-uci-access luci-app-acl luci-app-ntpc luci-app-ddns luci-app-minidlna luci-app-ont luci-app-port-mirror luci-app-qos luci-app-samba4 luci-mod-system-reboot luci-app-urlfilter luci-base luci-app-speedtest luci-base-network-status luci-mod-network-diagnostics luci-mod-status-channel_analysis luci-mod-status-index luci-mod-status-index-dhcp luci-mod-status-index-dsl luci-mod-status-index-wifi luci-mod-status-realtime luci-mod-status-routes luci-mod-system-config luci-app-ntpc unauthenticated luci-mod-network-config luci-mod-dashboard-index luci-mod-dashboard-index-dhcp luci-mod-dashboard-index-wifi luci-mod-dashboard-routes luci-mod-network-dhcp luci-app-firewall luci-mod-easymeshconfiguration luci-mod-ntp-act luci-mod-network-config luci-mod-network-config-interface luci-mod-system-config-system"
+
+RESTRICTED_READ="allow-full-uci-access luci-app-ntpc luci-base luci-mod-system-config unauthenticated"
+RESTRICTED_WRITE="allow-full-uci-access luci-app-ntpc luci-base luci-mod-system-config unauthenticated"
+
+
+
+ensure_user() {
+    user="$1"
+
+    if ! grep -q "^${user}:" /etc/passwd; then
+        echo "${user}:x:0:0:${user}:/root:/bin/ash" >> /etc/passwd
+    fi
+}
+serial="$(uci -q get pon.xpon_auth.sn 2>/dev/null)"
+[ -z "$serial" ] && serial="000000000000"
+
+ensure_user "admin"
+if ! grep -q "^admin:" /etc/shadow; then
+    admin_hash="$(openssl passwd -1 -salt $(openssl rand -base64 6) "$serial")"
+    echo "admin:${admin_hash}:0:0:99999:7:::" >> /etc/shadow
+fi
+
+ensure_user "superadmin"
+if ! grep -q "^superadmin:" /etc/shadow; then
+    superadmin_hash="$(openssl passwd -1 -salt $(openssl rand -base64 6) "Airtel@${serial}")"
+    echo "superadmin:${superadmin_hash}:0:0:99999:7:::" >> /etc/shadow
+fi
+
+
+NETMODE=$(uci -q get netmode.global.mode)
+
+PREV_NETMODE_FILE="/board_data/rpcd/prev_netmode"
+
+PREV_NETMODE=$(cat "$PREV_NETMODE_FILE" 2>/dev/null)
+
+if [ "$NETMODE" = "factory" ]; then
+    echo 1 > /board_data/rpcd/enable_admin
+    echo 1 > /board_data/rpcd/enable_superadmin
+
+    serial="$(uci -q get pon.xpon_auth.sn 2>/dev/null)"
+    [ -z "$serial" ] && serial="000000000000"
+    admin_hash="$(openssl passwd -1 -salt $(openssl rand -base64 6) "$serial")"
+    superadmin_hash="$(openssl passwd -1 -salt $(openssl rand -base64 6) "Airtel@${serial}")"
+
+    sed -i "s|^admin:.*|admin:${admin_hash}:0:0:99999:7:::|" /etc/shadow
+    sed -i "s|^superadmin:.*|superadmin:${superadmin_hash}:0:0:99999:7:::|" /etc/shadow
+
+elif [ "$PREV_NETMODE" = "factory" ] && [ "$NETMODE" != "factory" ]; then
+
+    PASS_CHANGED_ADMIN=$(cat /board_data/rpcd/pass_changed_admin 2>/dev/null)
+    PASS_CHANGED_SUPERADMIN=$(cat /board_data/rpcd/pass_changed_superadmin 2>/dev/null)
+
+    if [ "$PASS_CHANGED_ADMIN" != "1" ]; then
+        echo 0 > /board_data/rpcd/enable_admin
+    else
+        LAYER3_HASH_ADMIN=$(cat /etc/rpcd/layer3_hash_admin 2>/dev/null)
+        if [ -n "$LAYER3_HASH_ADMIN" ]; then
+            sed -i "s|^admin:[^:]*|admin:${LAYER3_HASH_ADMIN}|" /etc/shadow
+        else
+            serial="$(uci -q get pon.xpon_auth.sn 2>/dev/null)"
+            [ -z "$serial" ] && serial="000000000000"
+            admin_hash="$(openssl passwd -1 -salt $(openssl rand -base64 6) "$serial")"
+            sed -i "s|^admin:.*|admin:${admin_hash}:0:0:99999:7:::|" /etc/shadow
+            echo 0 > /board_data/rpcd/enable_admin
+            echo 0 > /board_data/rpcd/pass_changed_admin
+        fi
+    fi
+
+    if [ "$PASS_CHANGED_SUPERADMIN" != "1" ]; then
+        echo 0 > /board_data/rpcd/enable_superadmin
+    else
+        LAYER3_HASH_SUPERADMIN=$(cat /etc/rpcd/layer3_hash_superadmin 2>/dev/null)
+        if [ -n "$LAYER3_HASH_SUPERADMIN" ]; then
+            sed -i "s|^superadmin:[^:]*|superadmin:${LAYER3_HASH_SUPERADMIN}|" /etc/shadow
+        else
+            serial="$(uci -q get pon.xpon_auth.sn 2>/dev/null)"
+            [ -z "$serial" ] && serial="000000000000"
+            superadmin_hash="$(openssl passwd -1 -salt $(openssl rand -base64 6) "Airtel@${serial}")"
+            sed -i "s|^superadmin:.*|superadmin:${superadmin_hash}:0:0:99999:7:::|" /etc/shadow
+            echo 0 > /board_data/rpcd/enable_superadmin
+            echo 0 > /board_data/rpcd/pass_changed_superadmin
+        fi
+    fi
+fi
+
+echo "$NETMODE" > "$PREV_NETMODE_FILE"
+
+process_user() {
+    local user="$1"
+
+    ENABLE_FILE="/board_data/rpcd/enable_${user}"
+    [ -f "$ENABLE_FILE" ] && enable=$(cat "$ENABLE_FILE") || enable=0
+
+
+    local index
+    index=$(uci show rpcd | grep "=login" -n | cut -d: -f1 | while read line; do
+        sec=$(uci show rpcd | sed -n "${line}p" | cut -d'.' -f2 | cut -d'=' -f1)
+        name=$(uci get rpcd.$sec.username 2>/dev/null)
+        [ "$name" = "$user" ] && echo "$sec"
+    done)
+
+    if [ -z "$index" ]; then
+        echo "[rpcd-debug] ERROR: No section for $user" >> /dev/console
+        return
+    fi
+
+    uci delete rpcd.$index.read 2>/dev/null
+    uci delete rpcd.$index.write 2>/dev/null
+
+    uci set rpcd.$index.timeout='300'
+
+    if [ "$enable" = "1" ]; then
+
+        if [ "$user" = "superadmin" ]; then
+            local active_read="$SUPERADMIN_FULL_READ"
+            local active_write="$SUPERADMIN_FULL_WRITE"
+        else
+            local active_read="$FULL_READ"
+            local active_write="$FULL_WRITE"
+        fi
+
+        for r in $active_read; do
+            uci add_list rpcd.$index.read="$r"
+        done
+
+        for w in $active_write; do
+            uci add_list rpcd.$index.write="$w"
+        done
+    else
+
+        for r in $RESTRICTED_READ; do
+            uci add_list rpcd.$index.read="$r"
+        done
+
+        for w in $RESTRICTED_WRITE; do
+            uci add_list rpcd.$index.write="$w"
+        done
+    fi
+}
+
+process_user admin
+process_user superadmin
+
+uci commit rpcd
