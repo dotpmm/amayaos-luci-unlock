@@ -1,10 +1,96 @@
 # Airtel AOT5121GX amayaOS LuCI unlock
 
-The AOT5121GX ships a LuCI web interface that only exposes a fraction of the
-installed administration pages. The router is OpenWrt-based and the ACL data
-for firewall, opkg, status, SSH, full UCI access, and other modules is already
-present, but the vendor admin account is not granted those groups.
+This project restores the LuCI administration access Airtel hid on the AOT5121GX.
 
-This repository unlocks the full LuCI menu on a device you own. It changes
-only the ACL generator behind the web login. Network, firewall, PPPoE, and WAN
-configuration are not modified, and internet connectivity is unaffected.
+The router already has the Linux services, LuCI pages, and ACL groups installed; Airtel restricted what the admin account could reach by leaving those permissions out of its ACL lists. And turns out, their “reset password” path does more than it says on the tin: its LuCI session can call the password RPC, so we use it to set a temporary root password and enable Dropbear, lmao. Once we’re in Linux over SSH as root, we fix the script that keeps stripping those ACL permissions, then log into LuCI and bring the hidden admin pages back. Airtel hid the permissions, not the features. Really NOT smart LOL!!!!
+
+## Device and firmware
+
+| Item          | Tested setup                                 |
+| ------------- | -------------------------------------------- |
+| Router        | Airtel AOT5121GX                             |
+| Board         | `econet,en7523`                              |
+| Firmware      | OpenWrt 21.02.1 `r16325-88151b8303`, amayaOS |
+| Web interface | LuCI with the Argon theme                    |
+| LAN address   | `192.168.1.1`                                |
+| WAN           | PPPoE on `pon.100`                           |
+| Dropbear      | 2020.81, RSA keys only                       |
+| ACL groups    | 43 installed groups, plus `unauthenticated`  |
+
+## Procedure
+
+The work has two stages: bootstrap root SSH through the vendor RPCs, then update the ACL generator over SSH.
+
+### 1.1. Prepare credentials
+
+Copy the example environment file and fill in `ROUTER_IP`, `USERNAME`, and `PASSWORD` with the router's LAN address and current admin web credentials:
+
+```sh
+cp env.example .env
+```
+
+### 1.2. Bootstrap root SSH
+
+Run the bootstrap script. It enables Dropbear, starts it, and sets a temporary Linux password for `root` through the vendor `pass.age.set_Password` RPC. The script prints the generated password (or uses the one supplied with `--temp-password`). Change it later if you want to
+
+```sh
+python3 scripts/bootstrap_root_ssh.py
+```
+
+The Linux `admin` account has `/bin/false`, so connect as `root`:
+
+```sh
+ssh root@192.168.1.1
+```
+
+Dropbear on this firmware does not support ed25519 keys. Create an RSA key and install it:
+
+```sh
+ssh-keygen -t rsa -b 3072 -f airtel_rsa -N ''
+cat airtel_rsa.pub | ssh root@192.168.1.1 '
+  mkdir -p /root/.ssh /etc/dropbear
+  chmod 700 /root/.ssh
+  cat > /etc/dropbear/authorized_keys
+  chmod 600 /etc/dropbear/authorized_keys
+  cp /etc/dropbear/authorized_keys /root/.ssh/authorized_keys
+  chmod 600 /root/.ssh/authorized_keys
+'
+ssh -i airtel_rsa root@192.168.1.1 'id; uname -a'
+```
+
+Rotate the temporary password:
+
+```sh
+printf 'root:%s\n' 'REPLACE_WITH_STRONG_PASSWORD' |
+  ssh -i airtel_rsa root@192.168.1.1 'chpasswd'
+```
+
+### 2.1. Apply the ACL patch
+
+Run the unlock script from the repository root. It replaces the `FULL_READ` and `FULL_WRITE` assignments in `/etc/upgrade_rpcd` with the groups listed in `files/acl-groups.txt` plus `unauthenticated`:
+
+```sh
+python3 scripts/unlock_amayaos.py \
+  --host 192.168.1.1 \
+  --key ./airtel_rsa
+```
+
+The script backs up the original file to `/etc/upgrade_rpcd.bak.<timestamp>`, uploads and validates the replacement with `sh -n`, installs it, restarts rpcd, and checks the regenerated ACL list for `allow-full-uci-access`.
+
+After rpcd restarts, log in to the web interface with the admin account and check the newly available pages:
+
+```text
+https://192.168.1.1/cgi-bin/luci/
+```
+
+The certificate is self-signed, so the browser warning is expected. To verify the unlock automatically, you can run the optional LuCI probe. It uses the credentials in `.env` to log in, request several admin pages, report any access errors, and log out:
+
+```sh
+python3 scripts/luci_probe.py
+```
+
+## Persistence and license
+
+The ACL change lives in the router's writable overlay and is regenerated when rpcd starts, so it survives ordinary reboots. But, sadly, it only lasts until a factory reset: one factory reset wipes the overlay, restores Airtel's original restricted setup, and disables the unlock.
+
+This project is released under the MIT License. See `LICENSE`.
