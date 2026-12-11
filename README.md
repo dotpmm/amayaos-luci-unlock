@@ -17,6 +17,21 @@ The router already has the Linux services, LuCI pages, and ACL groups installed;
 | Dropbear      | 2020.81, RSA keys only                       |
 | ACL groups    | 43 installed groups, plus `unauthenticated`  |
 
+## Before and after
+
+<table>
+  <tr>
+    <th width="50%">Before</th>
+    <th width="50%">After</th>
+  </tr>
+  <tr>
+    <td width="50%"><img src="images/before.webp" alt="Restricted LuCI router-password page" width="100%"></td>
+    <td width="50%"><img src="images/Screenshot From 2026-12-12 00-09-43~2.jpg" alt="Unlocked LuCI dashboard with Status, System, Services, and Network sections" width="100%"></td>
+  </tr>
+</table>
+
+For more screenshots, check the [`images/`](images/) folder.
+
 ## Procedure
 
 The work has two stages: bootstrap root SSH through the vendor RPCs, then update the ACL generator over SSH.
